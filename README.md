@@ -24,6 +24,23 @@ mode it alerts you while you walk or travel.
 
 Preferences are stored in your browser (`localStorage`); **Edit preferences** changes them.
 
+### Learning from your feedback
+
+Every place has three buttons:
+
+| Button | Effect |
+| --- | --- |
+| 👍 | lifts similar places (same category and cuisine) |
+| 👎 | hides that place for good and lowers similar ones |
+| ✅ been | marks it visited: it drops down so you see new places, and counts as a mild like |
+
+Press a button again to undo. The **What I've learned** panel shows what the app is leaning
+towards or away from, and **Reset learning** clears it. Ratings are kept in your browser only
+(`aroundme.feedback.v1`); each request sends the server a small summary (per-category and
+per-cuisine points plus the hidden/visited place ids), so the server stays stateless. The learned
+adjustment is capped at +15 / -20 points on top of the 0-100 score, so it nudges the ranking and
+never overrides your stated preferences completely.
+
 ### Ranking (`app/recommender.py`)
 
 Score out of 100:
@@ -35,6 +52,7 @@ Score out of 100:
 | Data quality | 15 | website, opening hours, phone, Wikipedia/Wikidata, address |
 | Specific-taste match | 30 | your dishes/keywords found in the place's cuisine tag, tags or name |
 | Diet bonus | 8 | explicitly vegetarian/vegan-friendly (when you chose that diet) |
+| Learned feedback | +15 / -20 | from your 👍 👎 ✅ (see above); visited places get a further -8 |
 
 A taste match is "strong" (cuisine or tag, or name) or "loose" (e.g. a generic `chicken` cuisine
 for "chicken wings", shown as *may match*). Alerts fire for strong matches scoring 60+, or any
@@ -85,8 +103,11 @@ screen is off or the app is closed need a native mobile app, which this is not.
 {"categories": {"restaurant": 5, "park": 3},
  "diet": "nonveg",
  "items": {"restaurant": ["chicken_wings"]},
- "custom": {"restaurant": ["hyderabadi biryani"]}}
+ "custom": {"restaurant": ["hyderabadi biryani"]},
+ "learn": {"cat": {"cafe": 3}, "taste": {"pizza": 4}, "hidden": ["node/123"], "visited": ["way/456"]}}
 ```
+
+`learn` is optional and is produced by the UI from your ratings; the server clamps and sanitises it.
 
 ## Layout
 
