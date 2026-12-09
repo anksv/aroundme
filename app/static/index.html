@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>aroundme</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>around<span>me</span></h1>
+  <div class="loc">
+    <input id="q" placeholder="Search a city or area…" autocomplete="off">
+    <button id="go">Search</button>
+    <button id="gps" title="Use my location">📍</button>
+  </div>
+  <button id="live" class="ghost" title="Follow my location and alert me">Live: off</button>
+  <button id="edit" class="ghost">Edit preferences</button>
+</header>
+
+<!-- First visit: choose preferences -->
+<section id="onboard" hidden>
+  <div class="card">
+    <h2>What do you like?</h2>
+    <p class="hint">Step 1: tap a card to cycle <b>off → like → love</b>.</p>
+    <div id="cats"></div>
+    <div id="deep"></div>
+    <div class="row">
+      <button id="save" class="primary">Save &amp; show recommendations</button>
+      <span id="err" class="err"></span>
+    </div>
+  </div>
+</section>
+
+<main id="app" hidden>
+  <aside>
+    <div class="bar">
+      <span id="where">Pick a location</span>
+      <label>Radius
+        <select id="radius">
+          <option value="500">500 m</option><option value="1000" selected>1 km</option><option value="2000">2 km</option>
+          <option value="5000">5 km</option><option value="10000">10 km</option>
+        </select>
+      </label>
+    </div>
+    <div id="status"></div>
+    <ol id="list"></ol>
+  </aside>
+  <div id="map"></div>
+</main>
+
+<div id="toasts"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
