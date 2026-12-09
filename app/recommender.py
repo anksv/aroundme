@@ -91,6 +91,22 @@ def score(tags, cat_weight, dist, radius, item_strengths, diet_bonus):
     return min(100, s_pref + s_dist + min(q, 15) + s_item + diet_bonus)
 
 
+def _num_map(obj, lo=-30.0, hi=30.0, cap=200):
+    """Sanitise a {key: number} map coming from the client."""
+    out = {}
+    if isinstance(obj, dict):
+        for k, v in list(obj.items())[:cap]:
+            try:
+                out[str(k).lower()] = max(lo, min(hi, float(v)))
+            except (TypeError, ValueError):
+                pass
+    return out
+
+
+def _id_set(obj, cap=3000):
+    return {str(x) for x in obj[:cap]} if isinstance(obj, list) else set()
+
+
 def recommend(lat, lon, radius, prefs, limit=40):
     """prefs = {"categories": {id: 1-5}, "diet": "any|veg|nonveg|vegan",
                 "items": {cat: [item ids]}, "custom": {cat: ["chicken wings", ...]}}"""
@@ -101,6 +117,9 @@ def recommend(lat, lon, radius, prefs, limit=40):
     chosen_items = prefs.get("items", {})
     custom = prefs.get("custom", {})
     order = sorted(weights, key=lambda c: -weights[c])
+    learn = prefs.get("learn") if isinstance(prefs.get("learn"), dict) else {}
+    hidden, visited = _id_set(learn.get("hidden")), _id_set(learn.get("visited"))
+    cat_bias, taste_bias = _num_map(learn.get("cat")), _num_map(learn.get("taste"))
     results, seen = [], set()
     for el in fetch_places(lat, lon, radius, order):
         tags = el.get("tags", {})
@@ -109,8 +128,9 @@ def recommend(lat, lon, radius, prefs, limit=40):
         plon = el.get("lon") or (el.get("center") or {}).get("lon")
         if not name or plat is None:
             continue
+        pid = f"{el['type']}/{el['id']}"
         cid = classify(tags, order)
-        if not cid or (name.lower(), cid) in seen:
+        if pid in hidden or not cid or (name.lower(), cid) in seen:
             continue
         dist = haversine_m(lat, lon, plat, plon)
         if dist > radius:
@@ -138,16 +158,26 @@ def recommend(lat, lon, radius, prefs, limit=40):
             uniq.setdefault(m[1].lower(), m)
         matches = list(uniq.values())
         sc = score(tags, weights[cid], dist, radius, [m[0] for m in matches], diet_bonus)
+        # what the person has liked/disliked before (see the feedback buttons in the UI)
+        tokens = [t.strip().replace("_", " ") for t in (tags.get("cuisine") or "").lower().split(";") if t.strip()]
+        learned = cat_bias.get(cid, 0) + sum(taste_bias.get(t, 0) for t in tokens[:3])
+        learned = max(-20, min(15, learned))
+        is_visited = pid in visited
+        if is_visited:
+            learned -= 8
+        sc = max(0, min(100, sc + learned))
         reasons = [f"{'matches' if st >= 0.8 else 'may match'} your taste for {label} ({how})"
                    for st, label, how in matches[:3]]
         if diet_reason:
             reasons.append(diet_reason)
+        if learned >= 3:
+            reasons.append("similar to places you liked before")
         if not reasons:
             reasons.append(f"matches your {'love' if weights[cid] >= 5 else 'interest'} "
                            f"for {BY_ID[cid]['label'].lower()}")
         street = " ".join(filter(None, [tags.get("addr:street"), tags.get("addr:housenumber")]))
         results.append({
-            "id": f"{el['type']}/{el['id']}", "name": name, "category": cid,
+            "id": pid, "name": name, "category": cid, "visited": is_visited, "learned": round(learned),
             "label": BY_ID[cid]["label"], "emoji": BY_ID[cid]["emoji"],
             "lat": plat, "lon": plon, "distance_m": round(dist),
             "score": round(sc), "reasons": reasons,

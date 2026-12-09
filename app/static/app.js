@@ -1,8 +1,8 @@
 const $ = s => document.querySelector(s);
-const KEY = "aroundme.prefs.v2", LOC = "aroundme.loc";
+const KEY = "aroundme.prefs.v2", LOC = "aroundme.loc", FB = "aroundme.feedback.v1";
 const LEVELS = [0, 3, 5], LABEL = {0: "off", 3: "like", 5: "love"};
 let meta, prefs, draft, loc, map, layer, markers = {}, rows = [];
-let watchId = null, lastFetch = null, alerted = new Set(JSON.parse(sessionStorage.getItem("alerted") || "[]"));
+let feedback = {}, watchId = null, lastFetch = null, alerted = new Set(JSON.parse(sessionStorage.getItem("alerted") || "[]"));
 
 const load = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -10,7 +10,7 @@ const catById = id => meta.categories.find(c => c.id === id);
 
 async function init() {
   meta = await (await fetch("/api/categories")).json();
-  prefs = load(KEY); loc = load(LOC);
+  prefs = load(KEY); loc = load(LOC); feedback = load(FB) || {};
   prefs ? showApp() : showOnboarding();
   $("#edit").onclick = showOnboarding;
   $("#go").onclick = searchCity;
@@ -18,6 +18,9 @@ async function init() {
   $("#gps").onclick = useGps;
   $("#radius").onchange = () => refresh();
   $("#live").onclick = toggleLive;
+  $("#lreset").onclick = () => { if (confirm("Forget everything I learned from your 👍 👎 ✅?")) {
+    feedback = {}; saveFb(); renderLearned(); if (loc) refresh(); } };
+  renderLearned();
 }
 
 /* ---------- preferences: category > diet > specific tastes ---------- */
@@ -129,7 +132,7 @@ async function refresh(quiet = false) {
   const radius = +$("#radius").value;
   try {
     const d = await (await fetch("/api/recommend", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({lat: loc.lat, lon: loc.lon, radius, prefs})})).json();
+      body: JSON.stringify({lat: loc.lat, lon: loc.lon, radius, prefs: {...prefs, learn: learnPayload()}})})).json();
     if (d.error) throw new Error(d.error);
     rows = d.results; render(rows, radius);
     if (watchId !== null) alertNew(rows);
@@ -152,7 +155,14 @@ function render(list, radius) {
       <div class="m">${esc(r.label)}${r.cuisine ? " · " + esc(r.cuisine) : ""} · ${dist}${r.address ? " · " + esc(r.address) : ""}</div>
       ${r.opening_hours ? `<div class="m">🕒 ${esc(r.opening_hours)}</div>` : ""}
       <div class="why">✓ ${r.reasons.map(esc).join("<br>✓ ")}</div>
-      ${/^https?:\/\//.test(r.website || "") ? `<a href="${esc(r.website)}" target="_blank" rel="noopener">website</a>` : ""}`;
+      ${/^https?:\/\//.test(r.website || "") ? `<a href="${esc(r.website)}" target="_blank" rel="noopener">website</a>` : ""}
+      <div class="acts">
+        <button data-s="like" title="I like this kind of place">👍</button>
+        <button data-s="dislike" title="Not for me, hide it">👎</button>
+        <button data-s="visited" class="vis" title="I've been here">✅ been</button>
+      </div>`;
+    li.querySelectorAll(".acts button").forEach(b => b.onclick = e => { e.stopPropagation(); rate(r, b.dataset.s); });
+    paintActs(li, r);
     const m = L.marker([r.lat, r.lon]).addTo(layer).bindPopup(`<b>${esc(r.name)}</b><br>${esc(r.label)}`);
     markers[r.id] = m;
     li.onclick = () => focusPlace(r, li);
@@ -211,5 +221,53 @@ function toast(title, body, onclick) {
   t.innerHTML = `<b>${esc(title)}</b><span>${esc(body)}</span>`;
   t.onclick = () => { onclick(); t.remove(); };
   $("#toasts").appendChild(t); setTimeout(() => t.remove(), 25000);
+}
+
+/* ---------- learning from feedback ---------- */
+const saveFb = () => localStorage.setItem(FB, JSON.stringify(feedback));
+
+function paintActs(li, r) {
+  const s = (feedback[r.id] || {}).s || (r.visited ? "visited" : "");
+  li.querySelectorAll(".acts button").forEach(b => b.classList.toggle("on", b.dataset.s === s));
+  li.classList.toggle("seen", s === "visited");
+}
+
+function rate(r, state) {
+  if ((feedback[r.id] || {}).s === state) delete feedback[r.id];
+  else feedback[r.id] = {s: state, cat: r.category, name: r.name, t: Date.now(),
+    cuisine: (r.cuisine || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean)};
+  saveFb(); renderLearned();
+  if (state === "dislike" && feedback[r.id]) {           // hide it right away
+    r._li.remove(); markers[r.id] && layer.removeLayer(markers[r.id]);
+    rows = rows.filter(x => x.id !== r.id);
+    $("#status").textContent = `${rows.length} recommendations`;
+  } else paintActs(r._li, r);
+}
+
+/* Turn the ratings into numbers the server adds to each place's score */
+function learnPayload() {
+  const cat = {}, taste = {}, hidden = [], visited = [];
+  const add = (o, k, v) => { o[k] = (o[k] || 0) + v; };
+  for (const [id, f] of Object.entries(feedback)) {
+    const [c, t] = f.s === "like" ? [3, 2] : f.s === "dislike" ? [-4, -3] : [1, 1];
+    add(cat, f.cat, c); (f.cuisine || []).slice(0, 3).forEach(x => add(taste, x, t));
+    if (f.s === "dislike") hidden.push(id);
+    if (f.s === "visited") visited.push(id);
+  }
+  const clamp = (o, lo, hi) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.max(lo, Math.min(hi, v))]));
+  return {cat: clamp(cat, -16, 12), taste: clamp(taste, -10, 8), hidden, visited};
+}
+
+function renderLearned() {
+  const n = Object.keys(feedback).length, p = learnPayload();
+  $("#lsum").textContent = n ? `What I've learned (${n} rating${n > 1 ? "s" : ""})` : "What I've learned";
+  const top = (o, sign) => Object.entries(o).filter(([, v]) => v * sign > 0).sort((a, b) => sign * (b[1] - a[1])).slice(0, 4);
+  const cname = k => (catById(k) || {label: k}).label;
+  const line = (title, arr, f) => arr.length ? `<div>${title} ${arr.map(([k]) => `<b>${esc(f(k))}</b>`).join(", ")}</div>` : "";
+  $("#lbody").innerHTML = n
+    ? line("👍 Leaning towards:", [...top(p.cat, 1), ...top(p.taste, 1)], k => catById(k) ? cname(k) : k)
+      + line("👎 Leaning away from:", [...top(p.cat, -1), ...top(p.taste, -1)], k => catById(k) ? cname(k) : k)
+      + `<div>${p.hidden.length} hidden · ${p.visited.length} visited</div>`
+    : "Tap 👍 👎 ✅ on places. Likes lift similar places, dislikes hide that place and lower similar ones, and visited places drop down so you see new ones.";
 }
 init();

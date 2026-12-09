@@ -52,3 +52,13 @@ li a{color:#4aa3ff;font-size:13px}
 #toasts{position:fixed;right:14px;bottom:14px;display:flex;flex-direction:column;gap:8px;z-index:1000;max-width:340px}
 .toast{background:var(--card);border:1px solid var(--acc);border-radius:10px;padding:10px 12px;box-shadow:0 6px 20px #0008;cursor:pointer}
 .toast b{display:block}.toast span{color:var(--mut);font-size:13px}
+
+.acts{display:flex;gap:6px;margin-top:8px}
+.acts button{padding:3px 10px;font-size:13px;border-radius:99px}
+.acts button.on{background:var(--acc);border-color:var(--acc);color:#111}
+.acts button.vis.on{background:#1f5f3a;border-color:#3fbf7a;color:#fff}
+#list li.seen{opacity:.65}
+#learned{margin:0 14px 8px;font-size:13px;color:var(--mut)}
+#learned summary{cursor:pointer}
+#lbody{margin:6px 0;line-height:1.6}#lbody b{color:var(--fg)}
+#lreset{padding:2px 10px;font-size:12px}
